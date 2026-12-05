@@ -15,7 +15,7 @@ Install the command once, start the engine, then run `tret` in your project:
 
 ```sh
 make install                         # installs into $(go env GOPATH)/bin
-make up                              # run from this repository
+make engine-run                      # run from this repository: native engine, no Docker
 # Ensure $(go env GOPATH)/bin is on PATH.
 cd /path/to/your/project
 tret -config /absolute/path/to/config.yaml
@@ -27,8 +27,8 @@ With a `config.yaml` in the current directory, just run **`tret`**. Use
 The engine must already be running; chat does not start Docker automatically.
 Use a trusted local engine: anyone with engine access can inspect prompts,
 complete approval jobs, or start the deployed process. Approval is a terminal
-interaction, not an engine authorization boundary. The bundled Compose setup
-publishes the engine and UI on loopback only.
+interaction, not an engine authorization boundary. Both the native engine and
+the optional Compose setup bind to loopback only.
 
 Chat deploys an embedded [BPMN loop](internal/chatflow/chat.bpmn) and hosts
 its workers for that session. The model proposes one shell command or a final
@@ -116,16 +116,16 @@ limits, delivery semantics, and how to add a worker.
 
 ## Quick start
 
-Requires Go (version in `go.mod`), Docker with Compose, and an
-OpenAI-compatible endpoint: a local Ollama or vLLM, or OpenAI with an API
-key. `api_base` in `config.yaml` names it; `api_key` is the credential for
-it, and never selects another endpoint.
+Requires Go (version in `go.mod`) and an OpenAI-compatible endpoint: a local
+Ollama or vLLM, or OpenAI with an API key. `api_base` in `config.yaml` names
+it; `api_key` is the credential for it, and never selects another endpoint.
+Docker is optional (`make up`/`make down` run the engine as containers).
 
 ```sh
 git clone git@github.com:triskill/tret.git && cd tret
-make up                                  # engine + UI containers
-cp config.example.yaml config.yaml       # edit model / api_key / api_base
-make run-server                          # terminal 1: serves generic workers
+make engine-run                          # terminal 1: native engine, data in .engine-data/
+cp config.example.yaml config.yaml        # edit model / api_key / api_base
+make run-server                           # terminal 2: serves generic workers
 tret deploy -file examples/classifier/classifier.bpmn
 tret start -process request_classifier -variables examples/classifier/variables.json
 ```
@@ -134,8 +134,8 @@ The [classifier example](examples/classifier/README.md) is a complete runnable
 loop — one LLM classification, an application-owned report worker, gateway
 routing — and shows a separate worker process alongside the platform.
 
-Tests run against a live engine with `make up` plus `TRET_INTEGRATION=1 go test
-./internal/integration`; unit tests run everywhere. Real-model acceptance is
+Tests run against a live engine (`make engine-run` or `make up`) plus
+`TRET_INTEGRATION=1 go test ./internal/integration`; unit tests run everywhere. Real-model acceptance is
 opt-in per the example READMEs.
 
 ## The operator commands

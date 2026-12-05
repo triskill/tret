@@ -10,3 +10,8 @@ config.local.yaml
 
 # built binaries
 /tret
+bin/
+
+# local engine data (native engine run)
+.engine-data/
+zen_bpm_node_data/
