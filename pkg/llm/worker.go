@@ -3,6 +3,8 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pbinitiative/zenbpm/pkg/zenclient"
@@ -182,6 +185,11 @@ func validate(input Request) (*jsonschema.Schema, error) {
 	return compileSchema(input.OutputSchema)
 }
 
+// schemaCache remembers compiled schemas across jobs: the same output schema
+// arrives with every job of the same process, and recompiling it per job is
+// pure waste. Compiled schemas are safe for concurrent validation.
+var schemaCache sync.Map // hex(sha256(raw)) -> *jsonschema.Schema
+
 func compileSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 	var shape any
 	if err := json.Unmarshal(raw, &shape); err != nil {
@@ -192,12 +200,22 @@ func compileSchema(raw json.RawMessage) (*jsonschema.Schema, error) {
 	default:
 		return nil, fmt.Errorf("schema must be an object or boolean")
 	}
+	sum := sha256.Sum256(raw)
+	key := hex.EncodeToString(sum[:])
+	if cached, ok := schemaCache.Load(key); ok {
+		return cached.(*jsonschema.Schema), nil
+	}
 	compiler := jsonschema.NewCompiler()
 	compiler.LoadURL = func(string) (io.ReadCloser, error) { return nil, fmt.Errorf("external schema loading is disabled") }
 	if err := compiler.AddResource("urn:tret:output", bytes.NewReader(raw)); err != nil {
 		return nil, err
 	}
-	return compiler.Compile("urn:tret:output")
+	compiled, err := compiler.Compile("urn:tret:output")
+	if err != nil {
+		return nil, err
+	}
+	schemaCache.Store(key, compiled)
+	return compiled, nil
 }
 
 // providerFailure maps a failed call to a worker error. A provider which is

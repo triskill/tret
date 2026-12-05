@@ -400,3 +400,27 @@ func TestCallSurvivesCancelledJobContext(t *testing.T) {
 		t.Fatalf("result=%v", output)
 	}
 }
+
+func TestCompileSchemaCache(t *testing.T) {
+	raw := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["a"],"properties":{"a":{"type":"string"}}}`)
+	first, err := compileSchema(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := compileSchema(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != second {
+		t.Fatal("compileSchema recompiled an identical schema")
+	}
+	// A different schema still compiles on its own.
+	other := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["b"],"properties":{"b":{"type":"string"}}}`)
+	third, err := compileSchema(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third == first {
+		t.Fatal("different schemas share one compiled instance")
+	}
+}

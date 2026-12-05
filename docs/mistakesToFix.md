@@ -381,10 +381,11 @@ or spill to a store and return a reference (`futurePlans.md` §3.3).
 
 ## S3 — The JSON schema is compiled on every job
 
-`pkg/llm/worker.go:156` builds a new `jsonschema.Compiler` (and recompiles
-regexes) for every job. At a few hundred jobs/second this is pure waste.
+**Fixed**: compiled schemas are cached by the sha256 of the raw schema
+(`pkg/llm/worker.go`).
 
-**Fix.** Cache the compiled schema keyed by the hash of the raw schema.
+`pkg/llm/worker.go:156` built a new `jsonschema.Compiler` (and recompiled
+regexes) for every job. At a few hundred jobs/second this was pure waste.
 
 ---
 
@@ -418,19 +419,14 @@ explicitly listed (`role`, `content`, `name`, `tool_calls`, `tool_call_id`,
 
 ## S4 — The server exposes no concurrency control
 
-**Partly fixed** (commit `5063e9e`): `max_active_jobs` is configurable. The
-client-side semaphore is still open.
-
-`cmd/tret/server.go:58-61` sets only the lock duration. `WithMaxActiveJobs`
-exists in the zenclient but is unused, so the engine's default applies: **10
-active jobs per job type per subscription** (`internal/config/config.go:179`).
-One replica therefore tops out at 10 concurrent LLM calls, while the worker
-side spawns an unbounded number of goroutines (`zenclient` starts one goroutine
-per delivered job).
-
-**Fix.** Make the cap a config value, set it explicitly, and add a client-side
-semaphore so the worker refuses work it cannot take rather than queueing it in
-memory.
+**Fixed** (commit `5063e9e` plus this pass): `max_active_jobs` is configurable
+and passed to the engine via `WithMaxActiveJobs`. A client-side semaphore was
+considered and **deliberately not added**: the engine caps distribution per
+(client, job type) against the subscription's `MaxActiveJobs`
+(`jobmanager.capacityLocked` in ZenBPM v1.9.0), so a second client-side cap
+would duplicate the engine's role without adding safety. If worker-side
+admission control is ever wanted, it belongs in front of expensive downstream
+calls (the LLM provider), not in front of job delivery.
 
 ---
 
@@ -473,6 +469,10 @@ one. The check reads `resolvedAt` now.
 
 ## S4 — `internal/zen.Client` uses one 15 s timeout for everything
 
+**Partly fixed**: `NewClientWithTimeout` now lets a caller name the timeout
+(`DefaultTimeout` keeps the 15 s default). Retry, backoff, and context
+parameters remain open.
+
 `internal/zen/client.go:19` — deploys of large BPMN files and instance reads
 share a 15 s timeout with the fast calls. There is no retry, no backoff, and
 no context parameter anywhere in the client.
@@ -481,9 +481,8 @@ no context parameter anywhere in the client.
 
 ## S4 — The house-keeping leftovers are still in the tree
 
-`data/contexts/*.jsonl` and `state/` belong to the removed context store
-(`TODO.md`, "Housekeeping"). `state/` is currently owned by root (created by
-the compose volume mount).
+**Fixed on this machine**: `data/contexts/` and `state/` are deleted. Other
+dev machines may still carry them (both are gitignored; safe to delete).
 
 ---
 

@@ -16,8 +16,17 @@ type Client struct {
 	HTTPClient *http.Client
 }
 
+// DefaultTimeout bounds one engine REST call when the caller names no other.
+const DefaultTimeout = 15 * time.Second
+
 func NewClient(baseURL string) *Client {
-	return &Client{BaseURL: baseURL, HTTPClient: &http.Client{Timeout: 15 * time.Second}}
+	return NewClientWithTimeout(baseURL, DefaultTimeout)
+}
+
+// NewClientWithTimeout builds a client whose every call is bounded by timeout.
+// Large deploys and slow instance reads may want more than the default.
+func NewClientWithTimeout(baseURL string, timeout time.Duration) *Client {
+	return &Client{BaseURL: baseURL, HTTPClient: &http.Client{Timeout: timeout}}
 }
 
 type DeployResult struct {

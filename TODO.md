@@ -148,10 +148,13 @@ example. Each item cites its finding in `docs/mistakesToFix.md`.
       which collapses replicas into one round-robin entry — one replica
       silently gets no jobs. (S4)
       **Done**: host + pid + a random suffix, configurable with `client_id`.
-- [ ] **Backpressure.** Set `WithMaxActiveJobs` explicitly (engine default:
+- [x] **Backpressure.** Set `WithMaxActiveJobs` explicitly (engine default:
       10 per subscription) and add a client-side semaphore.
-      **Done**: `max_active_jobs` is configurable. The client-side semaphore
-      is still open.
+      **Done**: `max_active_jobs` is configurable and passed to the engine.
+      A client-side semaphore is **not needed**: the engine already caps
+      distribution per (client, job type) against the subscription's
+      `MaxActiveJobs` (`jobmanager.capacityLocked`), so a second cap here
+      would duplicate the engine's role without adding safety.
 - [ ] **Health/readiness** endpoints and `tret doctor`.
 - [ ] **Per-job workspace / shared store** so replicas are interchangeable;
       secrets from a secret store, not a config file.
@@ -231,8 +234,9 @@ example. Each item cites its finding in `docs/mistakesToFix.md`.
       **Done**: the loader is strict, so the stale keys are reported with
       their lines; the local file is refreshed.
 - [x] `tret server` should pick up `config.yaml` by default when it exists.
-- [ ] Untracked leftovers from the removed context store exist on dev
-      machines: `data/contexts/`, `state/` (both gitignored). Safe to delete
-      locally.
-- [ ] Cache the compiled JSON schema per job instead of recompiling it for
+- [x] Untracked leftovers from the removed context store (`data/contexts/`,
+      `state/`, both gitignored): deleted from the dev tree. Other dev
+      machines may still carry them; safe to delete locally.
+- [x] Cache the compiled JSON schema per job instead of recompiling it for
       every `llm-call-v1` job.
+      **Done**: compiled schemas are cached by the sha256 of the raw schema.
