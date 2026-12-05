@@ -78,9 +78,7 @@ Done in `pkg/journal`: the interface, the guard which applies the protocol to
 a worker, an in-memory store and a file store for one node. The store several
 nodes can reach is still open.
 
-```
-
-```
+```go
 type Key struct {
     JobKey   int64  // engine job key — the canonical identity of the step
     Business string // optional business key from the task headers

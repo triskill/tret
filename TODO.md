@@ -12,7 +12,7 @@ transcript store, and the interactive `tret agent` CLI were removed
 
 **Two documents govern the work below and hold the detail:**
 
-- [`docs/mistakesToFix.md`](docs/mistakesToFix.md) — the code review: 24
+- [`docs/mistakesToFix.md`](docs/mistakesToFix.md) — the code review: 19
   findings, each reproduced against a live engine or traced to the engine
   source. Read it before changing anything in `pkg/` or `cmd/`.
 - [`docs/futurePlans.md`](docs/futurePlans.md) — the architecture plan: 8

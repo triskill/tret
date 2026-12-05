@@ -403,10 +403,12 @@ the example worker and third parties.
 
 ## S4 — `pkg/llm` does not really reject unknown fields inside messages
 
+**Documentation fixed**: `docs/workers.md` now states the real behaviour (top-level
+fields are rejected; message-body fields are forwarded as-is). The code fix
+below is still open.
+
 `Message` is `map[string]any`, so `DisallowUnknownFields` does not apply
-inside a message. `docs/workers.md` claims *"Unknown request fields are
-rejected"* — true for the top level, false for message and tool bodies. The
-extra fields are forwarded to the provider verbatim.
+inside a message. The extra fields are forwarded to the provider verbatim.
 
 **Fix.** Either decode messages into a struct with the native fields
 explicitly listed (`role`, `content`, `name`, `tool_calls`, `tool_call_id`,

@@ -1,4 +1,3 @@
-# RFC: Multi-Mode Stateless LLM Job Worker (`llm-call-v2`) & Content-Ad
 # RFC: Multi-Mode OpenAI-Compatible LLM Worker (`llm-call-v2`) & Artifact Store
 
 ## 1. Objective
@@ -42,7 +41,7 @@ This design achieves three concrete goals:
 * **`file` (Default for Local Machines):** Stores immutable blobs at `<dir>/sha256/<prefix>/<hash>` using temp-file + atomic `os.Rename()` so concurrent readers never observe partial writes.
 * **`s3` (Multi-Node / High-Traffic Clusters):** Stores immutable blobs in any S3-compatible object store (AWS S3, Cloudflare R2, MinIO, Garage) under `sha256/<hash>`.
 
-### Go Interface (`internal/artifact`)
+### Go Interface (`pkg/artifacts`)
 ```go
 package artifact
 
@@ -62,7 +61,7 @@ type Store interface {
 
 ## 5. Configuration (`config.yaml`)
 
-Each `model_profile` encapsulates endpoint URL, credentials, default protocol mode, and provider capability flags:
+Each `model_profile` encapsulates endpoint URL, credentials, default protocol mode, and provider capability flags. `${VAR}` placeholders in `api_key` values are expanded from the environment by the config loader — **new behaviour: the loader must add env expansion (`os.ExpandEnv` on string values), it does not do this today**:
 
 ```yaml
 artifacts:
@@ -76,31 +75,31 @@ artifacts:
   # region: us-east-1
   # endpoint: http://localhost:9000
 
-profiles:
+model_profiles:
   openai-main:
-    api_base: https://openai.com
-    api_key: \${OPENAI_API_KEY}
+    api_base: https://api.openai.com/v1
+    api_key: ${OPENAI_API_KEY}
     model: gpt-5.4
     api_mode: responses
     strict_json_schema: true
 
   gemini-flash:
-    api_base: https://googleapis.com
-    api_key: \${GEMINI_API_KEY}
+    api_base: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key: ${GEMINI_API_KEY}
     model: gemini-2.5-flash
     api_mode: chat
     strict_json_schema: true
 
   openrouter-claude:
-    api_base: https://openrouter.ai
-    api_key: \${OPENROUTER_API_KEY}
+    api_base: https://openrouter.ai/api/v1
+    api_key: ${OPENROUTER_API_KEY}
     model: anthropic/claude-sonnet-4.6
     api_mode: chat
     strict_json_schema: false
 
   minimax:
-    api_base: https://minimax.io
-    api_key: \${MINIMAX_API_KEY}
+    api_base: https://api.minimax.io/v1
+    api_key: ${MINIMAX_API_KEY}
     model: MiniMax-M2.5
     api_mode: chat
     strict_json_schema: false
@@ -163,10 +162,11 @@ profiles:
 
 ## 7. Implementation Roadmap
 
-1. **Phase 1 — `ArtifactStore` (`internal/artifact`):**
+1. **Phase 1 — `ArtifactStore` (`pkg/artifacts`):**
    * Implement `Store` interface with atomic `FileStore` (`file://`) and `S3Store` (`s3://`).
 2. **Phase 2 — Profile & Schema Extension:**
    * Add `api_mode` and `strict_json_schema` to `model_profile` in `config.yaml`; extend `llm_request` and `llm_response` structs while maintaining 100% compatibility with `llm-call-v1`.
+   * Add `${VAR}` environment expansion to the config loader (`internal/config`); today it expands nothing.
 3. **Phase 3 — Dual-Mode Execution (`responses` + `chat`):**
    * Implement `/v1/responses` handler (passing `instructions` + `previous_response_id`) alongside `/v1/chat/completions` handler using `openai-go`.
 4. **Phase 4 — Cross-Provider Hydration & Output Spill:**

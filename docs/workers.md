@@ -42,8 +42,9 @@ Required: named `model_profile` and nonempty `messages`. Optional: native OpenAI
 `tools`, JSON `output_schema`, positive `max_tokens`, `temperature` in [0,2].
 No tools are offered unless supplied. The POC supports string content and
 text/image_url content parts (no media fetching by tret). Native message fields
-such as `tool_calls` and `tool_call_id` are retained. Unknown request fields are
-rejected. The profile name resolves a server-owned endpoint, model, and API
+such as `tool_calls` and `tool_call_id` are retained. Unknown fields at the
+top level of the request are rejected; fields inside a message body are not
+checked and are forwarded to the provider as-is. The profile name resolves a server-owned endpoint, model, and API
 key; inputs can't override them.
 
 Output variable `llm_result` (`content`, `structured_output`, `tool_calls`,

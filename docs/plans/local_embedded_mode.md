@@ -25,7 +25,7 @@ Follow these five rules strictly so embedding ZenBPM does not pollute `tret`’s
 1. **No Direct In-Memory Shortcuts:**
    Do **not** bypass gRPC/REST to call internal ZenBPM Go structs directly from workers. Bind the embedded ZenBPM instance to `127.0.0.1:0` (OS-assigned free ports) and connect `tret`’s existing gRPC/REST clients to those loopback ports. This guarantees 100% behavioral parity between local and server runs.
 2. **Isolate Engine Bootstrap in One Package (`internal/embedded`):**
-   Keep all `://github.com` imports confined to a single package (`internal/embedded`). No other package in `tret` may import `zenbpm` engine internals.
+   Keep all `github.com/pbinitiative/zenbpm` engine imports confined to a single package (`internal/embedded`). No other package in `tret` may import `zenbpm` engine internals.
 3. **Optional Build Tag for Slim Server Binaries (`!noembedded`):**
    Include embedded ZenBPM by default so `go install` gives users the zero-Docker experience out of the box, while allowing server builds to strip out `rqlite`/engine dependencies via `-tags noembedded`.
 4. **Workspace-Scoped Data & Ephemeral Ports:**
@@ -75,11 +75,11 @@ func (i *Instance) Close(ctx context.Context) error
 ## 5. Step-by-Step Implementation Plan
 
 ### Step 1: Expose a Clean Entrypoint in `zenbpm`
-* In `://github.com`, inspect `cmd/zenbpm/main.go` and move the engine initialization/shutdown wiring into an exported package (e.g., `pkg/zenbpm` with `New(cfg)` / `Start(ctx)` / `Shutdown(ctx)`).
+* In `github.com/pbinitiative/zenbpm`, inspect `cmd/zenbpm/main.go` and move the engine initialization/shutdown wiring into an exported package (e.g., `pkg/zenbpm` with `New(cfg)` / `Start(ctx)` / `Shutdown(ctx)`).
 * Ensure `zenbpm` accepts explicit `DataDir`, `HTTPAddr` (`127.0.0.1:0`), and `GRPCAddr` (`127.0.0.1:0`), and returns the actual bound listener addresses.
 
 ### Step 2: Implement `internal/embedded` in `tret`
-* Add `://github.com` to `go.mod`.
+* ZenBPM is already a dependency in `go.mod` (`github.com/pbinitiative/zenbpm v1.9.0`); no new module requirement is needed unless the embedded engine moves to a separate module.
 * Implement `embedded.Start()` and `embedded.Close()` in `internal/embedded/engine.go`.
 * Add `internal/embedded/engine_stub.go` (`//go:build noembedded`) so `tret server` can be compiled without engine dependencies.
 
@@ -91,10 +91,10 @@ func (i *Instance) Close(ctx context.Context) error
   * Never calls `embedded.Start()`. Fails fast with a clear error message if no external `-engine` / `engine_url` is configured.
 
 ### Step 4: Update `config.example.yaml` & `.gitignore`
-* Add `.tret/` to `.gitignore` so local embedded engine state and journals are never accidentally committed.
+* `.tret/` is already in `.gitignore`; keep it there so local embedded engine state and journals are never accidentally committed.
 * Document the zero-Docker default in `README.md`:
   ```bash
-  go install ://github.com
+  go install github.com/triskill/tret@latest
   tret chat   # Starts embedded ZenBPM automatically — no Docker required
   ```
 
