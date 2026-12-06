@@ -33,7 +33,7 @@ func TestToolkitClassifierLive(t *testing.T) {
 	}
 	client := zen.NewClient(strings.TrimRight(rest, "/"))
 	client.HTTPClient = &http.Client{Timeout: 5 * time.Second}
-	definition, _, err := client.Deploy(classifier.BPMN)
+	definition, _, err := client.Deploy(context.Background(), classifier.BPMN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,11 +94,11 @@ func TestToolkitClassifierLive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			beforeModel, beforeReport := modelCalls.Load(), reportCalls.Load()
 			request := map[string]any{"model_profile": "default", "messages": []any{map[string]any{"role": "user", "content": name}}, "output_schema": map[string]any{"type": "object", "properties": map[string]any{"approved": map[string]any{"type": "boolean"}}, "required": []string{"approved"}, "additionalProperties": false}}
-			key, err := client.StartInstance(definition, fmt.Sprintf("toolkit-%s-%d", name, time.Now().UnixNano()), map[string]any{"request": request})
+			key, err := client.StartInstance(context.Background(), definition, fmt.Sprintf("toolkit-%s-%d", name, time.Now().UnixNano()), map[string]any{"request": request})
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = client.CancelInstance(key) })
+			t.Cleanup(func() { _ = client.CancelInstance(context.Background(), key) })
 			if name == "invalid" {
 				awaitToolkitIncident(t, client, key)
 			} else {
@@ -139,14 +139,14 @@ func awaitToolkitIncident(t *testing.T, client *zen.Client, key int64) {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		incidents, err := client.ListIncidents(key)
+		incidents, err := client.ListIncidents(context.Background(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(incidents) > 0 {
 			return
 		}
-		instance, err := client.GetInstance(key)
+		instance, err := client.GetInstance(context.Background(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -169,12 +169,12 @@ func awaitCompleted(t *testing.T, client *zen.Client, key int64) *zen.Instance {
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		instance, err := client.GetInstance(key)
+		instance, err := client.GetInstance(context.Background(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if instance.State == "failed" || instance.State == "terminated" {
-			incidents, _ := client.ListIncidents(key)
+			incidents, _ := client.ListIncidents(context.Background(), key)
 			t.Fatalf("unexpected engine state %q: incidents=%#v", instance.State, incidents)
 		}
 		if instance.State == "completed" {
@@ -183,7 +183,7 @@ func awaitCompleted(t *testing.T, client *zen.Client, key int64) *zen.Instance {
 		select {
 		case <-tick.C:
 		case <-deadline.C:
-			jobs, _ := client.ListJobs(key)
+			jobs, _ := client.ListJobs(context.Background(), key)
 			t.Fatalf("timed out waiting for instance %d: instance=%#v jobs=%#v", key, instance, jobs)
 		}
 	}

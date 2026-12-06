@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -33,7 +34,7 @@ func executeDeploy(args []string, output io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("read BPMN file: %w", err)
 	}
-	key, _, err := zen.NewClient(*engineURL).Deploy(bpmn)
+	key, _, err := zen.NewClient(*engineURL).Deploy(context.Background(), bpmn)
 	if err != nil {
 		return err
 	}
@@ -90,13 +91,13 @@ func executeStart(args []string, output io.Writer) error {
 	zc := zen.NewClient(*engineURL)
 	key := *definition
 	if !definitionSet {
-		def, err := zc.GetLatestProcessDefinition(*process)
+		def, err := zc.GetLatestProcessDefinition(context.Background(), *process)
 		if err != nil {
 			return err
 		}
 		key = def.Key
 	}
-	instanceKey, err := zc.StartInstance(key, *businessKey, variables)
+	instanceKey, err := zc.StartInstance(context.Background(), key, *businessKey, variables)
 	if err != nil {
 		return err
 	}

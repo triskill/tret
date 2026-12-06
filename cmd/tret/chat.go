@@ -79,7 +79,7 @@ func executeChat(ctx context.Context, args []string, input io.Reader, output io.
 	bpmn := strings.ReplaceAll(string(chatflow.BPMN), "llm-call-v1", llmType)
 	bpmn = strings.ReplaceAll(bpmn, "exec-command-v1", execType)
 	bpmn = strings.ReplaceAll(bpmn, "tret_chat", "tret_chat_"+strings.ReplaceAll(id, "-", "_"))
-	definition, _, err := client.Deploy([]byte(bpmn))
+	definition, _, err := client.Deploy(ctx, []byte(bpmn))
 	if err != nil {
 		return fmt.Errorf("deploy chat (start the engine with make up): %w", err)
 	}
@@ -97,7 +97,7 @@ func executeChat(ctx context.Context, args []string, input io.Reader, output io.
 	// The lock of a job is renewed while it runs: a lock which lapses hands
 	// the job to a second worker, and the side effect runs twice.
 	registry.SetRenewer(handle)
-	instance, err := client.StartInstance(definition, id, map[string]any{
+	instance, err := client.StartInstance(ctx, definition, id, map[string]any{
 		"request": map[string]any{}, "response": nil, "execution": nil,
 		"turn": 0, "max_turns": 8, "quit": false,
 	})
@@ -114,7 +114,7 @@ func executeChat(ctx context.Context, args []string, input io.Reader, output io.
 	registry.StopAccepting()
 	stopWorkers()
 	if err != nil {
-		if cancelErr := client.CancelInstance(instance); cancelErr != nil {
+		if cancelErr := client.CancelInstance(ctx, instance); cancelErr != nil {
 			err = fmt.Errorf("%v; cancel session %d: %w", err, instance, cancelErr)
 		} else if errors.Is(err, io.EOF) {
 			err = nil

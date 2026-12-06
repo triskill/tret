@@ -2,6 +2,7 @@ package zen
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,12 +30,60 @@ func NewClientWithTimeout(baseURL string, timeout time.Duration) *Client {
 	return &Client{BaseURL: baseURL, HTTPClient: &http.Client{Timeout: timeout}}
 }
 
+// Only idempotent GETs are retried: a transport error or a server-side
+// failure (5xx, 429) is worth another attempt with a small backoff. A
+// mutating call is never retried here; repeating it is the engine's and the
+// job loop's business.
+const (
+	getAttempts     = 3
+	firstGetBackoff = 100 * time.Millisecond
+)
+
+// get performs one GET, retrying transport errors and retryable statuses. The
+// response of the last attempt is returned even when its status is retryable,
+// so callers keep reporting the engine's own status and body.
+func (c *Client) get(ctx context.Context, target string) (*http.Response, error) {
+	backoff := firstGetBackoff
+	var resp *http.Response
+	var err error
+	for attempt := 0; attempt < getAttempts; attempt++ {
+		if attempt > 0 {
+			timer := time.NewTimer(backoff)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+			backoff *= 2
+		}
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		resp, err = c.HTTPClient.Do(req)
+		if err != nil {
+			continue
+		}
+		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < http.StatusInternalServerError {
+			return resp, nil
+		}
+		if attempt < getAttempts-1 {
+			resp.Body.Close()
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
+}
+
 type DeployResult struct {
 	ProcessDefinitionKey int64 `json:"processDefinitionKey"`
 }
 
-func (c *Client) Deploy(bpmn []byte) (int64, bool, error) {
-	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/v1/process-definitions", bytes.NewReader(bpmn))
+func (c *Client) Deploy(ctx context.Context, bpmn []byte) (int64, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/process-definitions", bytes.NewReader(bpmn))
 	if err != nil {
 		return 0, false, err
 	}
@@ -67,13 +116,9 @@ type processDefinitionsPage struct {
 
 // GetLatestProcessDefinition returns the newest deployed version of the
 // process with the given BPMN process id, or an error if none is deployed.
-func (c *Client) GetLatestProcessDefinition(bpmnProcessID string) (*ProcessDefinition, error) {
-	req, err := http.NewRequest(http.MethodGet,
-		c.BaseURL+"/v1/process-definitions?bpmnProcessId="+url.QueryEscape(bpmnProcessID)+"&onlyLatest=true", nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.HTTPClient.Do(req)
+func (c *Client) GetLatestProcessDefinition(ctx context.Context, bpmnProcessID string) (*ProcessDefinition, error) {
+	resp, err := c.get(ctx,
+		c.BaseURL+"/v1/process-definitions?bpmnProcessId="+url.QueryEscape(bpmnProcessID)+"&onlyLatest=true")
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +145,7 @@ type StartInstanceResult struct {
 	State                string `json:"state"`
 }
 
-func (c *Client) StartInstance(processDefinitionKey int64, businessKey string, variables map[string]any) (int64, error) {
+func (c *Client) StartInstance(ctx context.Context, processDefinitionKey int64, businessKey string, variables map[string]any) (int64, error) {
 	body := map[string]any{
 		"processDefinitionKey": processDefinitionKey,
 		"businessKey":          businessKey,
@@ -110,7 +155,7 @@ func (c *Client) StartInstance(processDefinitionKey int64, businessKey string, v
 	if err != nil {
 		return 0, fmt.Errorf("encode instance variables: %w", err)
 	}
-	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/v1/process-instances", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/v1/process-instances", bytes.NewReader(b))
 	if err != nil {
 		return 0, err
 	}
@@ -145,7 +190,7 @@ type Instance struct {
 // ListInstances returns the instances of the engine, newest first. The
 // engine answers with a page per partition and pages the instances across
 // them; an empty state returns every instance.
-func (c *Client) ListInstances(state string) ([]Instance, error) {
+func (c *Client) ListInstances(ctx context.Context, state string) ([]Instance, error) {
 	const size = 100
 	instances := []Instance{}
 	for page := 1; ; page++ {
@@ -153,7 +198,7 @@ func (c *Client) ListInstances(state string) ([]Instance, error) {
 		if state != "" {
 			query.Set("state", state)
 		}
-		resp, err := c.HTTPClient.Get(c.BaseURL + "/v1/process-instances?" + query.Encode())
+		resp, err := c.get(ctx, c.BaseURL+"/v1/process-instances?"+query.Encode())
 		if err != nil {
 			return nil, err
 		}
@@ -191,8 +236,8 @@ func (c *Client) ListInstances(state string) ([]Instance, error) {
 	}
 }
 
-func (c *Client) GetInstanceByBusinessKey(businessKey string) (*Instance, error) {
-	resp, err := c.HTTPClient.Get(c.BaseURL + "/v1/process-instances?businessKey=" + url.QueryEscape(businessKey))
+func (c *Client) GetInstanceByBusinessKey(ctx context.Context, businessKey string) (*Instance, error) {
+	resp, err := c.get(ctx, c.BaseURL+"/v1/process-instances?businessKey="+url.QueryEscape(businessKey))
 	if err != nil {
 		return nil, err
 	}
@@ -232,8 +277,8 @@ type Job struct {
 	InputVariables map[string]any `json:"inputVariables"`
 }
 
-func (c *Client) GetInstance(key int64) (*Instance, error) {
-	resp, err := c.HTTPClient.Get(fmt.Sprintf("%s/v1/process-instances/%d", c.BaseURL, key))
+func (c *Client) GetInstance(ctx context.Context, key int64) (*Instance, error) {
+	resp, err := c.get(ctx, fmt.Sprintf("%s/v1/process-instances/%d", c.BaseURL, key))
 	if err != nil {
 		return nil, err
 	}
@@ -249,10 +294,10 @@ func (c *Client) GetInstance(key int64) (*Instance, error) {
 	return &inst, nil
 }
 
-func (c *Client) ListJobs(processInstanceKey int64) ([]Job, error) {
+func (c *Client) ListJobs(ctx context.Context, processInstanceKey int64) ([]Job, error) {
 	var jobs []Job
 	for page := 1; ; page++ {
-		resp, err := c.HTTPClient.Get(fmt.Sprintf("%s/v1/process-instances/%d/jobs?page=%d", c.BaseURL, processInstanceKey, page))
+		resp, err := c.get(ctx, fmt.Sprintf("%s/v1/process-instances/%d/jobs?page=%d", c.BaseURL, processInstanceKey, page))
 		if err != nil {
 			return nil, err
 		}
@@ -300,8 +345,8 @@ type Incident struct {
 // Resolved reports whether the incident was resolved.
 func (i Incident) Resolved() bool { return i.ResolvedAt != nil }
 
-func (c *Client) ListIncidents(processInstanceKey int64) ([]Incident, error) {
-	resp, err := c.HTTPClient.Get(fmt.Sprintf("%s/v1/process-instances/%d/incidents", c.BaseURL, processInstanceKey))
+func (c *Client) ListIncidents(ctx context.Context, processInstanceKey int64) ([]Incident, error) {
+	resp, err := c.get(ctx, fmt.Sprintf("%s/v1/process-instances/%d/incidents", c.BaseURL, processInstanceKey))
 	if err != nil {
 		return nil, err
 	}
@@ -331,12 +376,12 @@ type OutcomeError struct {
 
 func (e *OutcomeError) Error() string { return e.Kind + ": " + e.Message }
 
-func (c *Client) CompleteJob(jobKey int64, variables map[string]any) error {
+func (c *Client) CompleteJob(ctx context.Context, jobKey int64, variables map[string]any) error {
 	b, err := json.Marshal(map[string]any{"variables": variables})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/v1/jobs/%d/complete", c.BaseURL, jobKey), bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/v1/jobs/%d/complete", c.BaseURL, jobKey), bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -353,8 +398,11 @@ func (c *Client) CompleteJob(jobKey int64, variables map[string]any) error {
 	return nil
 }
 
-func (c *Client) CancelInstance(key int64) error {
-	req, _ := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/v1/process-instances/%d/cancel", c.BaseURL, key), nil)
+func (c *Client) CancelInstance(ctx context.Context, key int64) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/v1/process-instances/%d/cancel", c.BaseURL, key), nil)
+	if err != nil {
+		return err
+	}
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
 		return err
@@ -369,12 +417,12 @@ func (c *Client) CancelInstance(key int64) error {
 
 // ResolveIncident resolves an incident, so that the step which failed runs
 // again with the given number of retries.
-func (c *Client) ResolveIncident(key int64, retries int) error {
+func (c *Client) ResolveIncident(ctx context.Context, key int64, retries int) error {
 	body, err := json.Marshal(map[string]any{"retries": retries})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/v1/incidents/%d/resolve", c.BaseURL, key), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/v1/incidents/%d/resolve", c.BaseURL, key), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

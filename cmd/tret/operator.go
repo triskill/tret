@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -56,7 +57,7 @@ func executeStatus(args []string, output io.Writer) error {
 	if filter != "" && !slices.Contains(instanceStates, filter) {
 		return fmt.Errorf("-state must be one of %s or all", strings.Join(instanceStates, ", "))
 	}
-	instances, err := zen.NewClient(*engineURL).ListInstances(filter)
+	instances, err := zen.NewClient(*engineURL).ListInstances(context.Background(), filter)
 	if err != nil {
 		return err
 	}
@@ -90,7 +91,7 @@ func executeInstance(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	instance, err := zen.NewClient(*engineURL).GetInstance(key)
+	instance, err := zen.NewClient(*engineURL).GetInstance(context.Background(), key)
 	if err != nil {
 		return err
 	}
@@ -125,7 +126,7 @@ func executeJobs(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	jobs, err := zen.NewClient(*engineURL).ListJobs(key)
+	jobs, err := zen.NewClient(*engineURL).ListJobs(context.Background(), key)
 	if err != nil {
 		return err
 	}
@@ -156,7 +157,7 @@ func executeIncidents(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	incidents, err := zen.NewClient(*engineURL).ListIncidents(key)
+	incidents, err := zen.NewClient(*engineURL).ListIncidents(context.Background(), key)
 	if err != nil {
 		return err
 	}
@@ -191,7 +192,7 @@ func executeResolve(args []string, output io.Writer) error {
 	if *retries < 0 {
 		return fmt.Errorf("-retries must not be negative")
 	}
-	if err := zen.NewClient(*engineURL).ResolveIncident(key, *retries); err != nil {
+	if err := zen.NewClient(*engineURL).ResolveIncident(context.Background(), key, *retries); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(output, "resolved incident %d\n", key)
@@ -231,7 +232,7 @@ func executeComplete(args []string, output io.Writer) error {
 			return fmt.Errorf("variables file must contain a JSON object")
 		}
 	}
-	if err := zen.NewClient(*engineURL).CompleteJob(key, variables); err != nil {
+	if err := zen.NewClient(*engineURL).CompleteJob(context.Background(), key, variables); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(output, "completed job %d\n", key)

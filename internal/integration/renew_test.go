@@ -52,7 +52,7 @@ func TestLockRenewalLive(t *testing.T) {
 	// The job type is unique per run, so the worker of another run does not
 	// pick the job up.
 	jobType := fmt.Sprintf("slow-v1-%d", time.Now().UnixNano())
-	definition, _, err := client.Deploy([]byte(strings.ReplaceAll(slowBPMN, "slow-v1", jobType)))
+	definition, _, err := client.Deploy(context.Background(), []byte(strings.ReplaceAll(slowBPMN, "slow-v1", jobType)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +85,11 @@ func TestLockRenewalLive(t *testing.T) {
 	}
 	registry.SetRenewer(handle)
 
-	key, err := client.StartInstance(definition, fmt.Sprintf("renew-%d", time.Now().UnixNano()), map[string]any{})
+	key, err := client.StartInstance(context.Background(), definition, fmt.Sprintf("renew-%d", time.Now().UnixNano()), map[string]any{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.CancelInstance(key) })
+	t.Cleanup(func() { _ = client.CancelInstance(context.Background(), key) })
 	awaitState(t, client, key, "completed", 90*time.Second)
 	if got := calls.Load(); got != 1 {
 		t.Errorf("the side effect ran %d times, want 1: the lock of the job was not renewed", got)
@@ -101,7 +101,7 @@ func awaitState(t *testing.T, client *zen.Client, key int64, state string, withi
 	t.Helper()
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
-		instance, err := client.GetInstance(key)
+		instance, err := client.GetInstance(context.Background(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +109,7 @@ func awaitState(t *testing.T, client *zen.Client, key int64, state string, withi
 			return
 		}
 		if instance.State == "failed" || instance.State == "terminated" {
-			incidents, _ := client.ListIncidents(key)
+			incidents, _ := client.ListIncidents(context.Background(), key)
 			t.Fatalf("the instance ended in %q: incidents=%#v", instance.State, incidents)
 		}
 		time.Sleep(100 * time.Millisecond)

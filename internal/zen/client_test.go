@@ -1,6 +1,7 @@
 package zen
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,7 +18,7 @@ func TestDeploy(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL)
-	key, created, err := c.Deploy([]byte("bpmn"))
+	key, created, err := c.Deploy(context.Background(), []byte("bpmn"))
 	if err != nil || key != 123 || !created {
 		t.Fatalf("key=%d created=%v err=%v", key, created, err)
 	}
@@ -30,7 +31,7 @@ func TestStartInstance(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL)
-	key, err := c.StartInstance(123, "bk", map[string]any{"goal": "g"})
+	key, err := c.StartInstance(context.Background(), 123, "bk", map[string]any{"goal": "g"})
 	if err != nil || key != 456 {
 		t.Fatalf("key=%d err=%v", key, err)
 	}
@@ -42,7 +43,7 @@ func TestCompleteJob(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL)
-	if err := c.CompleteJob(789, map[string]any{"answer": "ok"}); err != nil {
+	if err := c.CompleteJob(context.Background(), 789, map[string]any{"answer": "ok"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -77,7 +78,7 @@ func TestListJobsPagination(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	jobs, err := NewClient(srv.URL).ListJobs(456)
+	jobs, err := NewClient(srv.URL).ListJobs(context.Background(), 456)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestListJobsLaterPageError(t *testing.T) {
 				fmt.Fprint(w, body)
 			}))
 			defer srv.Close()
-			jobs, err := NewClient(srv.URL).ListJobs(456)
+			jobs, err := NewClient(srv.URL).ListJobs(context.Background(), 456)
 			if err == nil || jobs != nil {
 				t.Fatalf("jobs=%v err=%v, want error without partial results", jobs, err)
 			}
@@ -117,12 +118,56 @@ func TestListJobsLaterPageError(t *testing.T) {
 	}
 }
 
+// Only idempotent GETs are retried: a server-side failure is tried again
+// with a small backoff, and a mutating call is never repeated by the client.
+func TestClientRetriesGetButNotPost(t *testing.T) {
+	gets := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gets++
+		if gets <= 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, `{"items":[{"key":1}],"page":1,"size":10,"totalCount":1}`)
+	}))
+	defer srv.Close()
+	jobs, err := NewClient(srv.URL).ListJobs(context.Background(), 1)
+	if err != nil || len(jobs) != 1 || gets != 3 {
+		t.Fatalf("jobs=%v gets=%d err=%v, want one job after 3 attempts", jobs, gets, err)
+	}
+
+	exhausted := 0
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exhausted++
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "the engine is down")
+	}))
+	defer srv2.Close()
+	jobs, err = NewClient(srv2.URL).ListJobs(context.Background(), 1)
+	if err == nil || jobs != nil || exhausted != getAttempts {
+		t.Fatalf("jobs=%v attempts=%d err=%v, want %d attempts and an error", jobs, exhausted, err, getAttempts)
+	}
+
+	posts := 0
+	srv3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		posts++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv3.Close()
+	if err := NewClient(srv3.URL).CompleteJob(context.Background(), 1, nil); err == nil {
+		t.Fatal("POST failure accepted")
+	}
+	if posts != 1 {
+		t.Fatalf("posts=%d, want 1: a mutating call is not retried", posts)
+	}
+}
+
 func TestMalformedEngineURL(t *testing.T) {
 	c := NewClient("://bad")
-	if _, err := c.StartInstance(1, "", nil); err == nil {
+	if _, err := c.StartInstance(context.Background(), 1, "", nil); err == nil {
 		t.Fatal("malformed start URL accepted")
 	}
-	if err := c.CompleteJob(1, nil); err == nil {
+	if err := c.CompleteJob(context.Background(), 1, nil); err == nil {
 		t.Fatal("malformed completion URL accepted")
 	}
 }
@@ -160,7 +205,7 @@ func TestListInstancesFollowsThePages(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	instances, err := NewClient(srv.URL).ListInstances("active")
+	instances, err := NewClient(srv.URL).ListInstances(context.Background(), "active")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +227,7 @@ func TestListInstancesRejectsABadAnswer(t *testing.T) {
 		fmt.Fprint(w, "not JSON")
 	}))
 	defer srv.Close()
-	instances, err := NewClient(srv.URL).ListInstances("")
+	instances, err := NewClient(srv.URL).ListInstances(context.Background(), "")
 	if err == nil || instances != nil {
 		t.Fatalf("instances=%v err=%v, want error without partial results", instances, err)
 	}
@@ -200,7 +245,7 @@ func TestResolveIncident(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	}))
 	defer srv.Close()
-	if err := NewClient(srv.URL).ResolveIncident(42, 2); err != nil {
+	if err := NewClient(srv.URL).ResolveIncident(context.Background(), 42, 2); err != nil {
 		t.Fatal(err)
 	}
 	if body["retries"] != float64(2) {
@@ -214,7 +259,7 @@ func TestResolveIncidentRejected(t *testing.T) {
 		fmt.Fprint(w, "the incident is already resolved")
 	}))
 	defer srv.Close()
-	err := NewClient(srv.URL).ResolveIncident(42, 1)
+	err := NewClient(srv.URL).ResolveIncident(context.Background(), 42, 1)
 	if err == nil || !strings.Contains(err.Error(), "already resolved") {
 		t.Fatalf("err=%v", err)
 	}
@@ -227,7 +272,7 @@ func TestListIncidentsReadsTheResolvedAt(t *testing.T) {
 		fmt.Fprint(w, `{"items":[{"key":1,"message":"failed","elementId":"Probe","jobKey":2,"processInstanceKey":3},{"key":4,"message":"resolved","resolvedAt":"2026-11-24T19:39:38Z"}],"count":2,"page":1,"size":10,"totalCount":2}`)
 	}))
 	defer srv.Close()
-	incidents, err := NewClient(srv.URL).ListIncidents(3)
+	incidents, err := NewClient(srv.URL).ListIncidents(context.Background(), 3)
 	if err != nil {
 		t.Fatal(err)
 	}

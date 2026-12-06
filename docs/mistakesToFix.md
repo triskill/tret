@@ -482,9 +482,11 @@ one. The check reads `resolvedAt` now.
 
 ## S4 — `internal/zen.Client` uses one 15 s timeout for everything
 
-**Partly fixed**: `NewClientWithTimeout` now lets a caller name the timeout
-(`DefaultTimeout` keeps the 15 s default). Retry, backoff, and context
-parameters remain open.
+**Fixed**: every method takes a `context.Context` first and builds its request
+with `http.NewRequestWithContext`; idempotent GETs retry transport errors and
+5xx/429 three times with a 100 ms/200 ms backoff, mutating calls are never
+retried by the client. `NewClientWithTimeout` still lets a caller name the
+per-call timeout (`DefaultTimeout` keeps the 15 s default).
 
 `internal/zen/client.go:19` — deploys of large BPMN files and instance reads
 share a 15 s timeout with the fast calls. There is no retry, no backoff, and

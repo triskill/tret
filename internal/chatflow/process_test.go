@@ -40,7 +40,7 @@ func TestChatLive(t *testing.T) {
 	process := strings.ReplaceAll(string(BPMN), "llm-call-v1", modelType)
 	process = strings.ReplaceAll(process, "exec-command-v1", execType)
 	process = strings.ReplaceAll(process, "tret_chat", "tret_chat_"+suffix)
-	definition, _, err := client.Deploy([]byte(process))
+	definition, _, err := client.Deploy(context.Background(), []byte(process))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +76,14 @@ func TestChatLive(t *testing.T) {
 			if name == "budget" {
 				budget = 1
 			}
-			key, err := client.StartInstance(definition, "chat-"+name+suffix, map[string]any{"request": map[string]any{}, "response": nil, "execution": nil, "turn": 0, "max_turns": budget, "quit": false})
+			key, err := client.StartInstance(context.Background(), definition, "chat-"+name+suffix, map[string]any{"request": map[string]any{}, "response": nil, "execution": nil, "turn": 0, "max_turns": budget, "quit": false})
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = client.CancelInstance(key) })
+			t.Cleanup(func() { _ = client.CancelInstance(context.Background(), key) })
 			complete := func(job zen.Job, vars map[string]any) {
 				t.Helper()
-				if err := client.CompleteJob(job.Key, vars); err != nil {
+				if err := client.CompleteJob(context.Background(), job.Key, vars); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -140,7 +140,7 @@ func awaitChatJob(t *testing.T, client *zen.Client, key int64, typ string) zen.J
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		jobs, err := client.ListJobs(key)
+		jobs, err := client.ListJobs(context.Background(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func awaitChatJob(t *testing.T, client *zen.Client, key int64, typ string) zen.J
 				return job
 			}
 		}
-		incidents, err := client.ListIncidents(key)
+		incidents, err := client.ListIncidents(context.Background(), key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func awaitChatCompleted(t *testing.T, client *zen.Client, key int64) {
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		instance, err := client.GetInstance(key)
+		instance, err := client.GetInstance(context.Background(), key)
 		if err != nil {
 			t.Fatal(err)
 		}

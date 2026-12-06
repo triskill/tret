@@ -108,7 +108,7 @@ func TestChatInterruptLive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("could not find session key: %v\n%s", err, readOutput())
 	}
-	jobs, err := client.ListJobs(instanceKey)
+	jobs, err := client.ListJobs(context.Background(), instanceKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestChatInterruptLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	await("instance termination", func() bool {
-		instance, err := client.GetInstance(instanceKey)
+		instance, err := client.GetInstance(context.Background(), instanceKey)
 		if err != nil {
 			t.Fatal(err)
 		}
