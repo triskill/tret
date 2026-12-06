@@ -58,6 +58,16 @@ provider metadata; missing fields are not fabricated. Responses bigger than
 8 MiB are rejected; the HTTP call timeout is 120 s. These are transport limits,
 not per-process budget — BPMN owns budgets with its own counters and gateways.
 
+An answer whose content is longer than 32 KiB spills: the worker writes the
+whole content to the content-addressed artifact store (`artifacts_dir`, default
+`.tret/artifacts`) and the row carries a bounded preview of `content` (its
+first 32 KiB, always valid UTF-8) plus `content_ref` (`sha256:<hex>`).
+`structured_output` is omitted when the content spills — it is the same bytes
+re-parsed, so a consumer which needs it parses the resolved content. A store
+write failure spends a retry like an unreachable provider. An empty
+`artifacts_dir` disables spilling and every answer stays inline. Chat mode
+never spills: its requests cap `max_tokens` at 2048 tokens.
+
 Failures come in two kinds.
 
 A failure with an error code is a BPMN error: ZenBPM catches it with a

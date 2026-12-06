@@ -370,6 +370,13 @@ endpoints.
 
 ## S3 — The size of what a worker returns is unbounded
 
+**Fixed**: provider answers longer than 32 KiB spill to the content-addressed
+artifact store (`pkg/artifacts`, `artifacts_dir` config, default
+`.tret/artifacts`); the engine row carries a bounded preview plus `content_ref`
+(`sha256:<hex>`), and `structured_output` is dropped when the content spills
+(it is the same bytes re-parsed). See `docs/workers.md`. `exec-command-v1`
+output was already bounded at 32 KiB per stream.
+
 The HTTP response is capped at 8 MiB (`pkg/llm/client.go:51`), but the worker
 returns the whole content, which the engine stores on the job record *and* in
 the process variables. An 8 MiB model answer becomes an 8 MiB row.

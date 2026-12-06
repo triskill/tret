@@ -19,6 +19,7 @@ import (
 	"github.com/pbinitiative/zenbpm/pkg/zenclient"
 	"github.com/pbinitiative/zenbpm/pkg/zenclient/proto"
 	"github.com/santhosh-tekuri/jsonschema/v5"
+	"github.com/triskill/tret/pkg/artifacts"
 	"github.com/triskill/tret/pkg/contract"
 	"github.com/triskill/tret/pkg/journal"
 	"github.com/triskill/tret/pkg/worker"
@@ -30,12 +31,24 @@ const JobType = "llm-call-v1"
 // runtime, which the job lock must outlast.
 const MaxCallDuration = 120 * time.Second
 
+// spillThreshold is the longest content the worker keeps inline in the job
+// result. A longer answer is written to the artifact store once and referenced
+// by its digest, so no provider answer can bloat an engine row without limit.
+const spillThreshold = 32 * 1024
+
+// errStore marks a failure of the artifact store: a technical fault which is
+// worth another attempt, not a verdict on the provider or the answer.
+var errStore = errors.New("artifact store failed")
+
 // Worker serves trusted process definitions. Native tool definitions are sent
 // to the provider but never executed. Endpoints and secrets remain server-owned.
 type Worker struct {
 	profiles map[string]Profile
 	Client   *Client
-	guard    *journal.Guard
+	// Store receives provider answers longer than spillThreshold. A worker
+	// without one keeps every answer inline in the job result.
+	Store *artifacts.Store
+	guard *journal.Guard
 }
 
 // NewWorker returns a worker for the given profiles. The guard makes a
@@ -263,6 +276,11 @@ func (w *Worker) Handle(ctx context.Context, job *proto.WaitingJob) (map[string]
 			// job out again instead of calling the provider twice.
 			return transient(err)
 		}
+		if errors.Is(err, errStore) {
+			// The store is a local disk problem: worth another attempt,
+			// not a verdict on the provider or the answer.
+			return transient(err)
+		}
 		var invalid *invalidOutput
 		if errors.As(err, &invalid) {
 			return failure("invalid_output", err)
@@ -312,5 +330,31 @@ func (w *Worker) call(ctx context.Context, profile Profile, input Request, schem
 	if schema != nil {
 		value["structured_output"] = result.StructuredOutput
 	}
+	if err := w.spill(callCtx, value); err != nil {
+		return nil, err
+	}
 	return map[string]any{"llm_result": value}, nil
+}
+
+// spill moves an answer longer than the threshold into the artifact store. The
+// inline content becomes a bounded preview, the digest arrives as content_ref,
+// and structured_output is dropped: it is the same bytes parsed a second time,
+// and keeping it would leave the row unbounded. A consumer which needs the
+// full answer fetches content_ref from the store.
+func (w *Worker) spill(ctx context.Context, value map[string]any) error {
+	if w.Store == nil {
+		return nil
+	}
+	content, _ := value["content"].(string)
+	if len(content) <= spillThreshold {
+		return nil
+	}
+	ref, err := w.Store.Put(ctx, []byte(content))
+	if err != nil {
+		return fmt.Errorf("%w: %w", errStore, err)
+	}
+	value["content"] = strings.ToValidUTF8(content[:spillThreshold], "")
+	value["content_ref"] = ref
+	delete(value, "structured_output")
+	return nil
 }

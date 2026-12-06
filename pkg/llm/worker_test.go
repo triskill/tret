@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pbinitiative/zenbpm/pkg/zenclient"
 	"github.com/pbinitiative/zenbpm/pkg/zenclient/proto"
+	"github.com/triskill/tret/pkg/artifacts"
 	"github.com/triskill/tret/pkg/journal"
 )
 
@@ -399,6 +401,99 @@ func TestCallSurvivesCancelledJobContext(t *testing.T) {
 	if output["llm_result"].(map[string]any)["content"] != "hello" {
 		t.Fatalf("result=%v", output)
 	}
+}
+
+func completionBody(content string) string {
+	b, err := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": content}, "finish_reason": "stop"}}})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+func TestWorkerSpillsLargeContent(t *testing.T) {
+	store, err := artifacts.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("plain content", func(t *testing.T) {
+		blob := strings.Repeat("x", spillThreshold+4096)
+		worker := fixture(t, completionBody(blob), 200, nil)
+		worker.Store = store
+		output, err := runInput(t, worker, basicInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := output["llm_result"].(map[string]any)
+		if got := result["content"].(string); len(got) != spillThreshold {
+			t.Fatalf("inline content = %d bytes, want the %d byte threshold", len(got), spillThreshold)
+		}
+		ref, ok := result["content_ref"].(string)
+		if !ok || !artifacts.ParseRef(ref) {
+			t.Fatalf("content_ref = %v", result["content_ref"])
+		}
+		full, getErr := store.Get(context.Background(), ref)
+		if getErr != nil || string(full) != blob {
+			t.Fatalf("Get(%s) = %d bytes, err %v", ref, len(full), getErr)
+		}
+		if _, exists := result["structured_output"]; exists {
+			t.Fatal("structured_output survived the spill")
+		}
+	})
+	t.Run("schema content", func(t *testing.T) {
+		note := strings.Repeat("n", spillThreshold)
+		worker := fixture(t, completionBody(`{"approved":true,"note":"`+note+`"}`), 200, nil)
+		worker.Store = store
+		input := basicInput()
+		input["output_schema"] = map[string]any{"type": "object", "additionalProperties": false, "required": []string{"approved", "note"}, "properties": map[string]any{"approved": map[string]any{"type": "boolean"}, "note": map[string]any{"type": "string"}}}
+		output, err := runInput(t, worker, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := output["llm_result"].(map[string]any)
+		if _, exists := result["structured_output"]; exists {
+			t.Fatal("structured_output survived the spill")
+		}
+		full, getErr := store.Get(context.Background(), result["content_ref"].(string))
+		if getErr != nil {
+			t.Fatal(getErr)
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(full, &parsed); err != nil || parsed["approved"] != true || parsed["note"] != note {
+			t.Fatalf("resolved content = %.64s, err %v", full, err)
+		}
+	})
+	t.Run("utf8 boundary", func(t *testing.T) {
+		// The threshold cut lands inside a two-byte rune: the preview must
+		// still be valid UTF-8, one byte shorter than the threshold.
+		blob := strings.Repeat("a", spillThreshold-1) + "é"
+		worker := fixture(t, completionBody(blob), 200, nil)
+		worker.Store = store
+		output, err := runInput(t, worker, basicInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := output["llm_result"].(map[string]any)
+		preview := result["content"].(string)
+		if !utf8.ValidString(preview) || len(preview) != spillThreshold-1 {
+			t.Fatalf("preview = %d bytes, valid=%v", len(preview), utf8.ValidString(preview))
+		}
+	})
+	t.Run("small content stays inline", func(t *testing.T) {
+		worker := fixture(t, completionBody("hello"), 200, nil)
+		worker.Store = store
+		output, err := runInput(t, worker, basicInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := output["llm_result"].(map[string]any)
+		if result["content"] != "hello" {
+			t.Fatalf("result=%v", result)
+		}
+		if _, exists := result["content_ref"]; exists {
+			t.Fatalf("small content was spilled: %v", result)
+		}
+	})
 }
 
 func TestCompileSchemaCache(t *testing.T) {

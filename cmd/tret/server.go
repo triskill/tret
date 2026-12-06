@@ -13,6 +13,7 @@ import (
 
 	"github.com/triskill/tret/internal/config"
 	"github.com/triskill/tret/internal/zen"
+	"github.com/triskill/tret/pkg/artifacts"
 	"github.com/triskill/tret/pkg/journal"
 	"github.com/triskill/tret/pkg/llm"
 	"github.com/triskill/tret/pkg/shellexec"
@@ -78,7 +79,21 @@ func runServer(args []string) {
 		slog.Info("journal enabled", "dir", store.Dir(), "lease", cfg.JournalLease.String())
 	}
 
+	// A provider answer longer than the spill threshold is written to the
+	// artifact store once and referenced by its digest: the engine row carries
+	// a bounded preview and the reference, never the full text.
+	var artifactStore *artifacts.Store
+	if cfg.ArtifactsDir != "" {
+		artifactStore, err = artifacts.Open(cfg.ArtifactsDir)
+		if err != nil {
+			slog.Error("the artifact store is unusable", "err", err)
+			os.Exit(1)
+		}
+		slog.Info("artifact store enabled", "dir", artifactStore.Dir())
+	}
+
 	llmWorker := llm.NewWorker(profiles, guard)
+	llmWorker.Store = artifactStore
 	builtins := map[string]zen.WorkerFunc{llm.JobType: llmWorker.Handle}
 	if containsType(cfg.Workers, shellexec.JobType) {
 		shellWorker, err := shellexec.NewWorker(cfg.ExecRoot, guard)

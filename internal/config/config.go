@@ -23,6 +23,11 @@ const defaultConfigFile = "config.yaml"
 
 const defaultChatJournalDir = ".tret/journal"
 
+// defaultArtifactsDir is where the content-addressed artifact store lives.
+// Large worker payloads are spilled there and referenced by digest, so the
+// engine row stays bounded; an empty configured directory turns the spill off.
+const defaultArtifactsDir = ".tret/artifacts"
+
 type Config struct {
 	Workers string `json:"workers" yaml:"workers"`
 	// ModelProfiles are server-owned endpoints/credentials, never process variables.
@@ -55,6 +60,11 @@ type Config struct {
 	// in. An empty directory turns the journal off, and a job the engine
 	// hands out again repeats its work instead of its result.
 	JournalDir string `json:"journal_dir" yaml:"journal_dir"`
+	// ArtifactsDir is the directory of the content-addressed artifact
+	// store: large worker payloads (a long LLM answer) are spilled there
+	// and referenced by their sha256 digest instead of traveling in the
+	// engine row. An empty directory turns the spill off.
+	ArtifactsDir string `json:"artifacts_dir" yaml:"artifacts_dir"`
 	// JournalLease is how long a claim on a step lasts. A worker which dies
 	// while it holds a step releases it after this time.
 	JournalLease Duration `json:"journal_lease" yaml:"journal_lease"`
@@ -74,6 +84,7 @@ func defaults() *Config {
 		APIBase:       "https://api.openai.com/v1",
 		LockDuration:  Duration(worker.DefaultLockDuration),
 		JournalLease:  Duration(journal.DefaultLease),
+		ArtifactsDir:  defaultArtifactsDir,
 		LogLevel:      "info",
 	}
 }
@@ -146,6 +157,7 @@ func fromFlags(mode string, args []string) (*Config, error) {
 		clientID      = cfg.ClientID
 		journalDir    = cfg.JournalDir
 		journalLease  = time.Duration(cfg.JournalLease)
+		artifactsDir  = cfg.ArtifactsDir
 		logLevel      = cfg.LogLevel
 	)
 
@@ -156,6 +168,7 @@ func fromFlags(mode string, args []string) (*Config, error) {
 		fs.StringVar(&execWorkspace, "exec-workspace", execWorkspace, "how the instances share the exec root: shared or instance")
 		fs.IntVar(&maxActiveJobs, "max-active-jobs", maxActiveJobs, "jobs of one type this worker holds at once (0: engine default)")
 		fs.StringVar(&clientID, "client-id", clientID, "name of this worker at the engine (default: host and pid)")
+		fs.StringVar(&artifactsDir, "artifacts-dir", artifactsDir, "directory the content-addressed artifact store lives in (empty: disabled)")
 		fs.StringVar(&logLevel, "log-level", logLevel, "lowest level the server logs: debug, info, warn or error")
 	}
 	fs.StringVar(&configFile, "config", "", "config file (json/yaml)")
@@ -225,6 +238,9 @@ func fromFlags(mode string, args []string) (*Config, error) {
 	}
 	if explicit["journal-lease"] {
 		cfg.JournalLease = Duration(journalLease)
+	}
+	if explicit["artifacts-dir"] {
+		cfg.ArtifactsDir = artifactsDir
 	}
 	if explicit["log-level"] {
 		cfg.LogLevel = logLevel

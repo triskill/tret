@@ -120,7 +120,9 @@ example. Each item cites its finding in `docs/mistakesToFix.md`.
 
 - [ ] **Artifact store** (content-addressed; local fs + S3) for large exec
       output and long model content; the worker returns a reference plus a
-      preview. `futurePlans.md` §3.1, §3.3.
+      preview. `futurePlans.md` §3.1, §3.3. Partially done: `pkg/artifacts`
+      (local fs, content-addressed) backs the llm-call-v1 spill (32 KiB
+      threshold, `content_ref` + preview); exec spill and an S3 backend open.
 - [ ] **Transcript store.** The process scope is copied into every job's
       input variables, so a transcript kept in a variable grows
       quadratically and is duplicated per job. Keep the transcript outside

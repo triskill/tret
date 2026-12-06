@@ -29,6 +29,10 @@ max_active_jobs: 0
 # How long a claim on a step lasts. A worker which dies while it holds a step
 # releases it after this time.
 journal_lease: 5m
+# Directory of the content-addressed artifact store. A provider answer longer
+# than 32 KiB is written here once and replaced in the engine row by a bounded
+# preview plus its "sha256:..." reference. Empty keeps every answer inline.
+artifacts_dir: .tret/artifacts
 
 # Lowest level the server logs: debug, info, warn or error. Every job is
 # logged with its key, its instance, its element and its outcome; every
