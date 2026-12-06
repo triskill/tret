@@ -225,8 +225,10 @@ error code the retries are not *disabled*, they are *never consulted*.
 **Partly fixed** (commit `5063e9e`, `c84f571`): the shell reads no profile
 file, so the environment of a command does not depend on the files in the
 workspace, and with `exec_workspace: instance` every instance has a directory
-of its own under the `exec_root`. The sandbox, the resource limits and the
-network policy are still open.
+of its own under the `exec_root`. **Deferred by decision**: structural exec
+sandboxing (container-per-job with resource limits and a network policy) stays
+a `futurePlans.md` Phase 6 item; until it lands, do not expose the worker to
+untrusted input.
 
 * `exec_root` defaults to `"."` — the server's working directory
   (`internal/config/config.go:35`).
@@ -318,6 +320,11 @@ implies the file *is* the configuration.
 
 ## S3 — The whole process scope is copied into every job's input variables
 
+**Deferred by decision**: the transcript service (`futurePlans.md` §3.2) is the
+fix and stays planned work; worker payloads that reach the engine are now
+bounded by the artifact spill (`pkg/artifacts`), which keeps the quadratic part
+of the growth out of the job records.
+
 **[measured]** The job record of the classifier example:
 
 ```json
@@ -346,8 +353,8 @@ recipe alone cannot scale.
 **Partly fixed** (commit `bcdb4c3`): every job is logged with its key, its
 instance, its element, its attempt, its delivery token, its duration and its
 outcome; every provider call with its model, its duration and its token
-usage. The metrics, the traces, the health endpoints and `tret doctor` are
-still open.
+usage. **Deferred by decision**: metrics, traces, health endpoints and
+`tret doctor` stay `futurePlans.md` Phase 4 work.
 
 * `cmd/tret/server.go` logs with `fmt.Println`; there is no structured log,
   no job/instance/element correlation, no metric, no trace.
