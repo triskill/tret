@@ -408,9 +408,11 @@ the example worker and third parties.
 
 ## S4 — `pkg/llm` does not really reject unknown fields inside messages
 
-**Documentation fixed**: `docs/workers.md` now states the real behaviour (top-level
-fields are rejected; message-body fields are forwarded as-is). The code fix
-below is still open.
+**Closed as accepted behaviour**: `docs/workers.md` states the real behaviour
+(top-level fields are rejected; message-body fields are forwarded as-is), and
+the forwarding is deliberate — OpenAI-compatible providers add vendor-specific
+message fields, and a strict message struct would reject them. The strict
+struct option below is rejected; message bodies stay `map[string]any`.
 
 `Message` is `map[string]any`, so `DisallowUnknownFields` does not apply
 inside a message. The extra fields are forwarded to the provider verbatim.
