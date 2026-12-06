@@ -391,6 +391,10 @@ regexes) for every job. At a few hundred jobs/second this was pure waste.
 
 ## S4 — Duplicated worker plumbing
 
+**Fixed**: `pkg/contract` now holds `DecodeStrict` and the failure taxonomy
+(`Failure`/`Transient`); `pkg/llm`, `pkg/shellexec`, `pkg/worker` and the
+classifier example worker all use it.
+
 `strictDecode` is copy-pasted in `pkg/llm/worker.go:42` and
 `pkg/shellexec/worker.go:53`; the "zero retries" error construction is
 copy-pasted in four places (`pkg/llm/worker.go:37`, `pkg/shellexec/worker.go:48`,

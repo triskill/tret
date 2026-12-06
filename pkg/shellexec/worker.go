@@ -4,12 +4,10 @@
 package shellexec
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +15,7 @@ import (
 
 	"github.com/pbinitiative/zenbpm/pkg/zenclient"
 	"github.com/pbinitiative/zenbpm/pkg/zenclient/proto"
+	"github.com/triskill/tret/pkg/contract"
 	"github.com/triskill/tret/pkg/journal"
 	"github.com/triskill/tret/pkg/worker"
 )
@@ -76,29 +75,15 @@ func NewWorker(workspaceRoot string, guards ...*journal.Guard) (*Worker, error) 
 
 var _ zenclient.WorkerFunc = (*Worker)(nil).Handle
 
-func invalid(err error) (map[string]any, *zenclient.WorkerError) {
-	zero := int32(0)
-	return nil, &zenclient.WorkerError{Err: err, ErrorCode: "invalid_input", Retries: &zero}
-}
-
-// transient reports a failure which another attempt may survive. It carries
-// no error code: the engine then spends one of the job's retries and hands
-// the job out again after the backoff of the task definition.
-func transient(err error) (map[string]any, *zenclient.WorkerError) {
-	return nil, &zenclient.WorkerError{Err: err}
-}
-
-func strictDecode(raw json.RawMessage, into any) error {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(into); err != nil {
-		return err
+// invalid, transient are the shared contract taxonomy: a Failure is a
+// catchable BPMN error with zero scheduled retries; a Transient spends one of
+// the job's retries.
+var (
+	invalid = func(err error) (map[string]any, *zenclient.WorkerError) {
+		return contract.Failure("invalid_input", err)
 	}
-	if err := dec.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("expected one JSON value")
-	}
-	return nil
-}
+	transient = contract.Transient
+)
 
 // Handle validates exec_request, runs one command, and publishes exec_result.
 // Command outcomes (non-zero exit, timeout) are ordinary results, not worker
@@ -113,7 +98,7 @@ func (w *Worker) Handle(ctx context.Context, job *proto.WaitingJob) (map[string]
 		return invalid(fmt.Errorf("exec_request is required"))
 	}
 	var input Request
-	if err := strictDecode(raw, &input); err != nil {
+	if err := contract.DecodeStrict(raw, &input); err != nil {
 		return invalid(err)
 	}
 	if input.Command == "" || containsNUL(input.Command) {

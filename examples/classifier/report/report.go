@@ -8,6 +8,7 @@ import (
 
 	"github.com/pbinitiative/zenbpm/pkg/zenclient"
 	"github.com/pbinitiative/zenbpm/pkg/zenclient/proto"
+	"github.com/triskill/tret/pkg/contract"
 )
 
 // Handle returns a deterministic report. The BPMN gateway selects the queue;
@@ -37,6 +38,5 @@ func Handle(_ context.Context, job *proto.WaitingJob) (map[string]any, *zenclien
 }
 
 func invalidInput(err error) (map[string]any, *zenclient.WorkerError) {
-	zero := int32(0)
-	return nil, &zenclient.WorkerError{Err: err, ErrorCode: "invalid_input", Retries: &zero}
+	return contract.Failure("invalid_input", err)
 }

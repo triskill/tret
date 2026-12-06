@@ -19,6 +19,7 @@ import (
 	"github.com/pbinitiative/zenbpm/pkg/zenclient"
 	"github.com/pbinitiative/zenbpm/pkg/zenclient/proto"
 	"github.com/santhosh-tekuri/jsonschema/v5"
+	"github.com/triskill/tret/pkg/contract"
 	"github.com/triskill/tret/pkg/journal"
 	"github.com/triskill/tret/pkg/worker"
 )
@@ -52,33 +53,13 @@ func NewWorker(profiles map[string]Profile, guards ...*journal.Guard) *Worker {
 	return &Worker{profiles: copy, Client: NewClient(), guard: guard}
 }
 
-// Error codes are catchable BPMN errors. If the process has no matching error
-// boundary, ZenBPM creates an incident. Zero retries disables scheduled
-// retries, not transport redelivery.
-func failure(code string, err error) (map[string]any, *zenclient.WorkerError) {
-	zero := int32(0)
-	return nil, &zenclient.WorkerError{Err: err, ErrorCode: code, Retries: &zero}
-}
-
-// transient reports a failure which another attempt may survive. It carries
-// no error code: the engine then spends one of the job's retries and hands
-// the job out again after the backoff of the task definition. A failure with
-// an error code never spends a retry — it is a BPMN error right away.
-func transient(err error) (map[string]any, *zenclient.WorkerError) {
-	return nil, &zenclient.WorkerError{Err: err}
-}
-
-func strictDecode(raw []byte, into any) error {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if err := d.Decode(into); err != nil {
-		return err
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("expected one JSON value")
-	}
-	return nil
-}
+// failure and transient are the shared contract taxonomy: a Failure is a
+// catchable BPMN error with zero scheduled retries (an unmatched one becomes
+// an incident); a Transient spends one of the job's retries.
+var (
+	failure   = contract.Failure
+	transient = contract.Transient
+)
 
 func validate(input Request) (*jsonschema.Schema, error) {
 	if strings.TrimSpace(input.ModelProfile) == "" {
@@ -256,7 +237,7 @@ func (w *Worker) Handle(ctx context.Context, job *proto.WaitingJob) (map[string]
 		return failure("invalid_input", fmt.Errorf("llm_request is required"))
 	}
 	var input Request
-	if err := strictDecode(raw, &input); err != nil {
+	if err := contract.DecodeStrict(raw, &input); err != nil {
 		return failure("invalid_input", err)
 	}
 	schema, err := validate(input)

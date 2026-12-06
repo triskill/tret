@@ -13,6 +13,7 @@ import (
 
 	"github.com/pbinitiative/zenbpm/pkg/zenclient"
 	"github.com/pbinitiative/zenbpm/pkg/zenclient/proto"
+	"github.com/triskill/tret/pkg/contract"
 )
 
 // DefaultLockDuration is the lock a subscription asks for when nothing else
@@ -133,7 +134,8 @@ func (r *Registry) Handle(ctx context.Context, job *proto.WaitingJob) (map[strin
 			r.intake.Lock()
 			if r.draining {
 				r.intake.Unlock()
-				return nil, &zenclient.WorkerError{Err: fmt.Errorf("worker is shutting down")}
+				_, we := contract.Transient(fmt.Errorf("worker is shutting down"))
+				return nil, we
 			}
 			r.inflight.Add(1)
 			r.intake.Unlock()
@@ -141,8 +143,8 @@ func (r *Registry) Handle(ctx context.Context, job *proto.WaitingJob) (map[strin
 			return r.run(ctx, job, handler)
 		}
 	}
-	zero := int32(0)
-	return nil, &zenclient.WorkerError{Err: fmt.Errorf("unregistered job type %q", job.GetType()), ErrorCode: "unknown_job_type", Retries: &zero}
+	_, we := contract.Failure("unknown_job_type", fmt.Errorf("unregistered job type %q", job.GetType()))
+	return nil, we
 }
 
 // run calls the handler and logs the outcome of the job. The lock of the
