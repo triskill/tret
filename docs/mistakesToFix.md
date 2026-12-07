@@ -98,7 +98,7 @@ The engine's default lock duration is **30 s**
 default-registration lock remaining: 29s
 ```
 
-`tret`'s own workers are allowed to run for **120 s** (`pkg/llm/client.go:49`
+`tret`'s own workers are allowed to run for **120 s** (`pkg/llm/client.go:59`
 HTTP timeout, `pkg/shellexec/worker.go:23` `maxTimeout`). So:
 
 * `internal/zen/grpc.go:24` — `Register()` → `RegisterWorker()` → engine default.
@@ -358,7 +358,7 @@ usage. **Deferred by decision**: metrics, traces, health endpoints and
 
 * `cmd/tret/server.go` logs with `fmt.Println`; there is no structured log,
   no job/instance/element correlation, no metric, no trace.
-* The provider's error body is dropped (`pkg/llm/client.go:92` — deliberate,
+* The provider's error body is dropped (`pkg/llm/client.go:219` — deliberate,
   the unit test asserts it does not leak), so an incident says only
   `completion HTTP status 429` and the operator has to guess.
 * The provider's `usage` (tokens, cost) is returned to BPMN but never
@@ -384,7 +384,7 @@ artifact store (`pkg/artifacts`, `artifacts_dir` config, default
 (it is the same bytes re-parsed). See `docs/workers.md`. `exec-command-v1`
 output was already bounded at 32 KiB per stream.
 
-The HTTP response is capped at 8 MiB (`pkg/llm/client.go:51`), but the worker
+The HTTP response is capped at 8 MiB (`pkg/llm/client.go:64`), but the worker
 returns the whole content, which the engine stores on the job record *and* in
 the process variables. An 8 MiB model answer becomes an 8 MiB row.
 

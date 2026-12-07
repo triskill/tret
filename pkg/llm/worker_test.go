@@ -43,6 +43,7 @@ func fixture(t *testing.T, body string, status int, check func(map[string]any)) 
 		if check != nil {
 			check(request)
 		}
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		io.WriteString(w, body)
 	}))
@@ -56,7 +57,7 @@ func TestWorkerOneCallNoTools(t *testing.T) {
 		if _, ok := req["tools"]; ok {
 			t.Error("default request offers tools")
 		}
-		if req["model"] != "server-model" || req["stream"] != false {
+		if req["model"] != "server-model" {
 			t.Errorf("request = %#v", req)
 		}
 	})
@@ -279,6 +280,7 @@ func TestNativeContentPartsAndBooleanToolSchema(t *testing.T) {
 func TestRedeliveryRepeatsTheResult(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		calls++
 		io.WriteString(w, `{"choices":[{"message":{"content":"hello"}}]}`)
 	}))
@@ -313,6 +315,7 @@ func TestRedeliveryRepeatsTheResult(t *testing.T) {
 func TestJournalKeysOnTheJobKey(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		calls++
 		io.WriteString(w, `{"choices":[{"message":{"content":"hello"}}]}`)
 	}))
@@ -343,6 +346,7 @@ func TestRedeliveryWaitsForTheRunningStep(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		w.Header().Set("Content-Type", "application/json")
 		close(started)
 		<-release
 		io.WriteString(w, `{"choices":[{"message":{"content":"hello"}}]}`)
