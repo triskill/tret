@@ -206,10 +206,12 @@ example. Each item cites its finding in `docs/mistakesToFix.md`.
 
 - [ ] **mTLS to the engine**; today `insecure.NewCredentials()`
       (`internal/zen/grpc.go:13`) — loopback only.
-- [ ] **Sandboxed `exec-command-v1`** (container per job: no network by
-      default, CPU/memory/pid limits, read-only rootfs) or an explicit,
-      loudly warned trusted-single-tenant mode. A loop that feeds model output
-      into a shell is RCE by construction. `futurePlans.md` §8.
+- [ ] **Sandboxed `exec-command-v1`** — *optional.* Container-per-job (no
+      network by default, CPU/memory/pid limits, read-only rootfs) would be an
+      opt-in add-on behind a config switch, off by default; the trusted-
+      single-tenant host mode stays the default and must be warned about
+      loudly. A loop that feeds model output into a shell is RCE by
+      construction. `futurePlans.md` §8.
 
 ## Open — reference agent loop
 

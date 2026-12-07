@@ -225,10 +225,11 @@ error code the retries are not *disabled*, they are *never consulted*.
 **Partly fixed** (commit `5063e9e`, `c84f571`): the shell reads no profile
 file, so the environment of a command does not depend on the files in the
 workspace, and with `exec_workspace: instance` every instance has a directory
-of its own under the `exec_root`. **Deferred by decision**: structural exec
-sandboxing (container-per-job with resource limits and a network policy) stays
-a `futurePlans.md` Phase 6 item; until it lands, do not expose the worker to
-untrusted input.
+of its own under the `exec_root`. **Deferred by decision, and optional**: structural exec
+sandboxing (container-per-job with resource limits and a network policy)
+stays an optional item in `futurePlans.md` Phase 6 — if it is ever built it
+ships behind a configuration switch, off by default; until it lands, do not
+expose the worker to untrusted input.
 
 * `exec_root` defaults to `"."` — the server's working directory
   (`internal/config/config.go:35`).

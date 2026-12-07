@@ -556,11 +556,15 @@ a **production blocker**.
   loopback.
 * **Secrets:** API keys in a config file are a rotation and audit problem.
   Move to mounted secrets / a secret manager, with hot reload.
-* **The exec worker:** this is the sharp edge. Options: (a) container per job
-  (no network by default, CPU/memory/pids limits, read-only rootfs, dropped
-  capabilities), (b) a dedicated sandbox host, (c) an explicit
-  "trusted-single-tenant" mode with a loud startup warning and no ambiguity
-  in the docs. Today it is (c) without saying so.
+* **The exec worker:** this is the sharp edge. Today tret runs commands as
+  trusted, single-tenant host processes; that mode is the default and stays
+  the supported baseline, stated loudly in the docs. **Containerization is an
+  optional add-on, not a committed phase.** If it is ever built, it must ship
+  as a configuration switch, off by default — an `exec_sandbox: none|container`
+  key, default `none` — so turning it on is an explicit, per-deployment choice
+  and the Docker-free path never regresses. Options when it is on: (a)
+  container per job (no network by default, CPU/memory/pids limits,
+  read-only rootfs, dropped capabilities), (b) a dedicated sandbox host.
 * **Provenance:** record which process definition version, which worker and
   which identity caused each side effect — the journal is the natural place.
 * **Prompt/command injection:** a loop that feeds model output into
@@ -610,7 +614,7 @@ a **production blocker**.
 | 3 | Horizontal scale | unique client IDs, shared journal/store, backpressure, health | 0, 1 |
 | 4 | Observability | logs, metrics, traces, full CLI, runbooks | 0 |
 | 5 | Worker contracts | manifests, contract tests, engine decoupling, tool routing guide | 0 |
-| 6 | Security | mTLS, secrets, sandboxed exec, provenance | 1 |
+| 6 | Security | mTLS, secrets, provenance; optional container sandbox | 1 |
 | 7 | Reference loop | `examples/agent-loop/` + authoring guide + `tret new` | 0–5 |
 
 **Definition of done for the platform (v1):**
